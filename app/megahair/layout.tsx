@@ -8,11 +8,11 @@ const description = "Mega Hair na PS Estética, em São Bernardo do Campo: mais 
 export const metadata: Metadata = {
   title: "Mega Hair em São Bernardo do Campo | PS Estética",
   description,
-  alternates: { canonical: "https://quiz.psestetica.com.br/mega-hair" },
+  alternates: { canonical: "https://quiz.psestetica.com.br/megahair" },
   openGraph: {
     title: "Mega Hair com acabamento natural | PS Estética",
     description,
-    url: "https://quiz.psestetica.com.br/mega-hair",
+    url: "https://quiz.psestetica.com.br/megahair",
     siteName: "PS Estética",
     locale: "pt_BR",
     type: "website",

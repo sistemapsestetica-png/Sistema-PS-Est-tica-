@@ -88,7 +88,7 @@ Deno.serve(async (request) => {
     const landing: Record<string, { url: string; name: string }> = {
       lavieen: { url: "https://quiz.psestetica.com.br/lavieen", name: "Quiz Lavieen" },
       botox: { url: "https://quiz.psestetica.com.br/botox", name: "Quiz Botox" },
-      "mega-hair": { url: "https://quiz.psestetica.com.br/mega-hair", name: "Quiz Mega Hair" },
+      "mega-hair": { url: "https://quiz.psestetica.com.br/megahair", name: "Quiz Mega Hair" },
       laser: { url: "https://quiz.psestetica.com.br/laserday", name: "laserday" },
     };
     const eventSourceUrl = landing[lead.service_slug]?.url ?? "https://quiz.psestetica.com.br";
