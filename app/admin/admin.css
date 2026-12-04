@@ -656,3 +656,11 @@ table select { min-width: 130px; min-height: 38px; padding: 7px 9px; }
   .report-timeline li,.report-notes li { break-inside: avoid; }
   .report-timeline li:nth-child(n+61) { display: none; }
 }
+
+/* Recepção por procedimento (04/12/2026) */
+.scope-badge { display: inline-block; margin-top: 6px; padding: 4px 10px; border: 1px solid var(--admin-gold); border-radius: 999px; color: var(--admin-black); background: #fbf6ea; font-size: 11px; font-weight: 800; letter-spacing: .04em; }
+.scope-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; }
+.scope-checks label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+.scope-select { display: grid; gap: 3px; font-size: 10px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+.scope-select select { min-height: 38px; padding: 0 10px; border: 1px solid var(--admin-line); border-radius: 8px; background: #fff; font-size: 12px; text-transform: none; letter-spacing: 0; }
+.access-request-actions { align-items: end; flex-wrap: wrap; }

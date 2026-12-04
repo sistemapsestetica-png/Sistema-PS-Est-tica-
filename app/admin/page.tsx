@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, FormEvent, useEffect, useMemo, useState } from "react";
+import { Fragment, FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import Link from "next/link";
 import { supabase } from "../../lib/supabase";
@@ -80,7 +80,7 @@ type Booking = {
   payments?: { status: string }[] | null;
 };
 
-type StaffProfile = { user_id: string; full_name: string; email: string; role: "receptionist" | "professional"; active: boolean; is_master: boolean };
+type StaffProfile = { user_id: string; full_name: string; email: string; role: "receptionist" | "professional"; active: boolean; is_master: boolean; service_scope?: string[] | null };
 type StaffInvite = { email: string; full_name: string; role: "receptionist" | "professional"; service_id: number | null; active: boolean; created_at: string };
 type StaffAccessRequest = { id: number; user_id: string; email: string; full_name: string; status: "pending" | "approved" | "rejected"; created_at: string };
 type Assignment = { professional_id: string; service_id: number };
@@ -210,6 +210,10 @@ export default function AdminPage() {
   const [session, setSession] = useState<Session | null>(null);
   const [authorized, setAuthorized] = useState<boolean | null>(null);
   const [isMaster, setIsMaster] = useState(false);
+  // Recepção por procedimento: null = acesso completo; lista = só os leads desses procedimentos (regra também no banco).
+  const [serviceScope, setServiceScope] = useState<string[] | null>(null);
+  const serviceScopeRef = useRef<string[] | null>(null);
+  const [requestScopes, setRequestScopes] = useState<Record<number, string>>({});
   const [accessRequestStatus, setAccessRequestStatus] = useState<"pending" | "approved" | "rejected" | null>(null);
   const [authMode, setAuthMode] = useState<"login" | "signup">("login");
   const [signupName, setSignupName] = useState("");
@@ -288,18 +292,20 @@ export default function AdminPage() {
 
   async function loadDashboard() {
     setLoading(true);
+    const scoped = Boolean(serviceScopeRef.current?.length);
+    const skip = <T,>(data: T) => Promise.resolve({ data, error: null });
     const [serviceResult, leadResult, eventResult, slotResult, settingsResult, bookingResult, staffResult, inviteResult, assignmentResult, linkResult, accessResult] = await Promise.all([
       supabase.from("services").select("*").order("id"),
       fetchAllLeads(),
       fetchAllLeadEvents(),
       supabase.from("slots").select("id,service_id,professional_id,starts_at,ends_at,status,notes").gte("starts_at", new Date().toISOString()).order("starts_at").limit(100),
-      supabase.from("clinic_settings").select("fixed_deposit_cents,reservation_expiry_minutes,reschedule_notice_hours,whatsapp,payment_provider,pix_enabled").eq("id", true).single(),
+      scoped ? skip(null) : supabase.from("clinic_settings").select("fixed_deposit_cents,reservation_expiry_minutes,reschedule_notice_hours,whatsapp,payment_provider,pix_enabled").eq("id", true).single(),
       supabase.from("bookings").select("id,status,created_at,lead_id,slot_id,leads(name,phone,email),services(name),slots(starts_at,ends_at),professional:staff_profiles!bookings_professional_id_fkey(full_name),payments(status)").order("created_at", { ascending: false }).limit(250),
-      supabase.from("staff_profiles").select("user_id,full_name,email,role,active,is_master").order("full_name"),
-      supabase.from("staff_invites").select("email,full_name,role,service_id,active,created_at").order("created_at", { ascending: false }),
-      supabase.from("professional_services").select("professional_id,service_id").eq("active", true),
-      supabase.from("booking_links").select("id,token,label,service_id,professional_id,active,uses,created_at").order("created_at", { ascending: false }).limit(50),
-      supabase.from("staff_access_requests").select("id,user_id,email,full_name,status,created_at").order("created_at", { ascending: false }),
+      scoped ? skip([]) : supabase.from("staff_profiles").select("user_id,full_name,email,role,active,is_master,service_scope").order("full_name"),
+      scoped ? skip([]) : supabase.from("staff_invites").select("email,full_name,role,service_id,active,created_at").order("created_at", { ascending: false }),
+      scoped ? skip([]) : supabase.from("professional_services").select("professional_id,service_id").eq("active", true),
+      scoped ? skip([]) : supabase.from("booking_links").select("id,token,label,service_id,professional_id,active,uses,created_at").order("created_at", { ascending: false }).limit(50),
+      scoped ? skip([]) : supabase.from("staff_access_requests").select("id,user_id,email,full_name,status,created_at").order("created_at", { ascending: false }),
     ]);
 
     const firstError = serviceResult.error || leadResult.error || eventResult.error || slotResult.error || settingsResult.error || bookingResult.error || staffResult.error || inviteResult.error || assignmentResult.error || linkResult.error || accessResult.error;
@@ -333,7 +339,7 @@ export default function AdminPage() {
     const userId = (await supabase.auth.getUser()).data.user?.id ?? "";
     const { data: profile } = await supabase
       .from("staff_profiles")
-      .select("user_id,role,active,is_master")
+      .select("user_id,role,active,is_master,service_scope")
       .eq("user_id", userId)
       .maybeSingle();
 
@@ -350,7 +356,11 @@ export default function AdminPage() {
       return;
     }
     setAccessRequestStatus(null);
-    setIsMaster(Boolean(profile.is_master));
+    const scope = Array.isArray(profile.service_scope) && profile.service_scope.length ? profile.service_scope as string[] : null;
+    serviceScopeRef.current = scope;
+    setServiceScope(scope);
+    if (scope) setActiveSection("clients");
+    setIsMaster(Boolean(profile.is_master) && !scope);
     setAuthorized(true);
     await loadDashboard();
   }
@@ -702,10 +712,30 @@ export default function AdminPage() {
     if (busy) return;
     if (!approve && !window.confirm(`Recusar o acesso de ${request.full_name}?`)) return;
     setBusy(true); setMessage("");
-    const { error } = await supabase.rpc("review_staff_access_request", { p_request_id: request.id, p_approve: approve });
+    const scopeSlug = requestScopes[request.id] || "all";
+    const { error } = approve && scopeSlug !== "all"
+      ? await supabase.rpc("approve_staff_access_with_scope", { p_request_id: request.id, p_service_scope: [scopeSlug] })
+      : await supabase.rpc("review_staff_access_request", { p_request_id: request.id, p_approve: approve });
     setBusy(false);
     if (error) setMessage(`Não foi possível ${approve ? "aprovar" : "recusar"}: ${error.message}`);
-    else { setMessage(approve ? `${request.full_name} foi autorizada como recepcionista.` : `Solicitação de ${request.full_name} recusada.`); await loadDashboard(); }
+    else {
+      const scopeName = services.find((service) => service.slug === scopeSlug)?.name;
+      setMessage(approve ? `${request.full_name} foi autorizada${scopeName ? ` somente para ${scopeName}` : " como recepcionista"}.` : `Solicitação de ${request.full_name} recusada.`);
+      await loadDashboard();
+    }
+  }
+
+  async function toggleReceptionistScope(receptionist: StaffProfile, slug: string) {
+    if (!isMaster || receptionist.is_master || busy) return;
+    const current = receptionist.service_scope ?? [];
+    const next = slug === "all" ? [] : current.includes(slug) ? current.filter((item) => item !== slug) : [...current, slug];
+    setBusy(true); setMessage("");
+    const { error } = await supabase.rpc("set_staff_service_scope", { p_user_id: receptionist.user_id, p_service_scope: next });
+    setBusy(false);
+    if (error) { setMessage(`Não foi possível alterar o acesso: ${error.message}`); return; }
+    const names = next.map((item) => services.find((service) => service.slug === item)?.name ?? item);
+    setMessage(names.length ? `${receptionist.full_name} agora vê somente: ${names.join(", ")}.` : `${receptionist.full_name} voltou a ver todos os procedimentos.`);
+    await loadDashboard();
   }
 
   async function toggleReceptionistActive(receptionist: StaffProfile) {
@@ -856,7 +886,10 @@ export default function AdminPage() {
   const selectedQuizAnswers = selectedLead?.source?.quiz_answers && typeof selectedLead.source.quiz_answers === "object" && !Array.isArray(selectedLead.source.quiz_answers)
     ? Object.entries(selectedLead.source.quiz_answers as Record<string,string>)
     : [];
-  const visibleAdminSections = adminSections.filter((section) => section.id !== "access" || isMaster);
+  const visibleAdminSections = serviceScope
+    ? adminSections.filter((section) => section.id === "clients")
+    : adminSections.filter((section) => section.id !== "access" || isMaster);
+  const scopeNames = (serviceScope ?? []).map((slug) => services.find((service) => service.slug === slug)?.name ?? slug);
   const currentSection = visibleAdminSections.find((section) => section.id === activeSection) ?? visibleAdminSections[0];
 
   if (!session) {
@@ -894,7 +927,7 @@ export default function AdminPage() {
       <header className="admin-header">
         <div className="admin-header-brand">
           <Link className="admin-header-logo" href={QUIZ_URL} aria-label="Voltar ao quiz da PS Estética"><img src="/ps-estetica-logo-oficial.png" width="246" height="80" alt="PS Estética Avançada" /></Link>
-          <div><p className="admin-eyebrow">Gestão PS Estética</p><h1>Painel da clínica</h1></div>
+          <div><p className="admin-eyebrow">Gestão PS Estética</p><h1>Painel da clínica</h1>{serviceScope && <span className="scope-badge">Acesso: {scopeNames.join(", ")}</span>}</div>
         </div>
         <div className="admin-account"><span>{session.user.email}</span><button onClick={() => supabase.auth.signOut()}>Sair</button></div>
       </header>
@@ -978,7 +1011,7 @@ export default function AdminPage() {
           {pendingAccessRequests.map((request) => <article key={request.id}>
             <span className="staff-avatar">{request.full_name.slice(0,1).toUpperCase()}</span>
             <div><b>{request.full_name}</b><small>{request.email} · solicitado em {formatDate(request.created_at)}</small></div>
-            <div className="access-request-actions"><button type="button" disabled={busy} onClick={() => reviewAccessRequest(request, true)}>Autorizar recepcionista</button><button type="button" className="danger-button" disabled={busy} onClick={() => reviewAccessRequest(request, false)}>Recusar</button></div>
+            <div className="access-request-actions"><label className="scope-select">Acesso a<select value={requestScopes[request.id] ?? "all"} onChange={(event) => setRequestScopes((current) => ({ ...current, [request.id]: event.target.value }))}><option value="all">Todos os procedimentos</option>{activeServices.map((service) => <option key={service.slug} value={service.slug}>Somente {service.name}</option>)}</select></label><button type="button" disabled={busy} onClick={() => reviewAccessRequest(request, true)}>Autorizar</button><button type="button" className="danger-button" disabled={busy} onClick={() => reviewAccessRequest(request, false)}>Recusar</button></div>
           </article>)}
         </div>
       </section>
@@ -988,8 +1021,13 @@ export default function AdminPage() {
         <div className="access-request-list">
           {receptionists.map((receptionist) => <article className={receptionist.active ? "" : "inactive"} key={receptionist.user_id}>
             <span className="staff-avatar">{receptionist.full_name.slice(0,1).toUpperCase()}</span>
-            <div><b>{receptionist.full_name}</b><small>{receptionist.email}</small></div>
-            <span className={`status-badge ${receptionist.is_master ? "master" : receptionist.active ? "active" : "inactive"}`}>{receptionist.is_master ? "Master" : receptionist.active ? "Autorizada" : "Bloqueada"}</span>
+            <div><b>{receptionist.full_name}</b><small>{receptionist.email}</small>
+              {!receptionist.is_master && <div className="scope-checks" aria-label={`Procedimentos que ${receptionist.full_name} vê`}>
+                <label><input type="checkbox" checked={!receptionist.service_scope?.length} disabled={busy || !isMaster} onChange={() => toggleReceptionistScope(receptionist, "all")} />Todos</label>
+                {activeServices.map((service) => <label key={service.slug}><input type="checkbox" checked={Boolean(receptionist.service_scope?.includes(service.slug))} disabled={busy || !isMaster} onChange={() => toggleReceptionistScope(receptionist, service.slug)} />{service.name}</label>)}
+              </div>}
+            </div>
+            <span className={`status-badge ${receptionist.is_master ? "master" : receptionist.active ? "active" : "inactive"}`}>{receptionist.is_master ? "Master" : !receptionist.active ? "Bloqueada" : receptionist.service_scope?.length ? "Limitada" : "Autorizada"}</span>
             {!receptionist.is_master && <button type="button" className={receptionist.active ? "danger-button" : "secondary-action"} disabled={busy} onClick={() => toggleReceptionistActive(receptionist)}>{receptionist.active ? "Bloquear acesso" : "Reativar acesso"}</button>}
           </article>)}
         </div>
@@ -1109,7 +1147,7 @@ export default function AdminPage() {
             <summary>Mais filtros</summary>
             <div className="crm-filter-panel">
               <label>Status<select value={leadStatusFilter} onChange={(event) => setLeadStatusFilter(event.target.value)}><option value="all">Todos os status</option>{Object.entries(leadStatus).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-              <label>Procedimento<select value={leadServiceFilter} onChange={(event) => setLeadServiceFilter(event.target.value)}><option value="all">Todos</option>{services.map((service) => <option key={service.slug} value={service.slug}>{service.name}</option>)}</select></label>
+              <label>Procedimento<select value={leadServiceFilter} onChange={(event) => setLeadServiceFilter(event.target.value)}><option value="all">Todos</option>{services.filter((service) => !serviceScope || serviceScope.includes(service.slug)).map((service) => <option key={service.slug} value={service.slug}>{service.name}</option>)}</select></label>
               <label>Cidade<select value={leadCityFilter} onChange={(event) => setLeadCityFilter(event.target.value)}><option value="all">Todas</option>{cities.map((city) => <option key={city} value={city}>{city}</option>)}</select></label>
               <label>Intenção<select value={leadIntentFilter} onChange={(event) => setLeadIntentFilter(event.target.value)}><option value="all">Todas</option><option value="high">Alta</option><option value="medium">Média</option><option value="low">Baixa</option></select></label>
               <label>Origem<select value={leadSourceFilter} onChange={(event) => setLeadSourceFilter(event.target.value)}><option value="all">Todas</option>{sources.map((source) => <option key={source} value={source}>{source}</option>)}</select></label>
