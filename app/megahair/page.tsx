@@ -25,7 +25,7 @@ const primaryRegionCount = 4;
 const questions: Array<{ key: Key; eyebrow: string; title: string; options: string[] }> = [
   { key: "experience", eyebrow: "Seu histórico ajuda na avaliação", title: "Você já usou mega hair?", options: ["Nunca usei", "Já usei e quero voltar", "Uso hoje e quero manutenção ou troca"] },
   { key: "goal", eyebrow: "Entendendo o que você espera", title: "Qual resultado você quer?", options: ["Mais comprimento", "Mais volume, cabelo mais cheio", "Comprimento e volume", "Ainda não sei, quero orientação"] },
-  { key: "timing", eyebrow: "Última pergunta", title: "Quando você gostaria de fazer a avaliação?", options: ["O quanto antes", "Nas próximas semanas", "Estou pesquisando por enquanto"] },
+  { key: "timing", eyebrow: "Última pergunta", title: "Se a avaliação indicar, quando você quer fazer o seu Mega Hair?", options: ["Ainda este mês", "Nos próximos 2 meses", "Por enquanto só quero tirar dúvidas"] },
 ];
 
 const cityOptions = ["São Bernardo do Campo", "Santo André", "São Caetano do Sul", "Diadema", "Outra cidade"] as const;
@@ -259,7 +259,7 @@ export default function MegaHairPage() {
 
   async function saveLead(withEmail = false) {
     if (lead && !withEmail) return lead;
-    const timing = answers.timing === "O quanto antes" ? "semana" : answers.timing === "Nas próximas semanas" ? "quinzena" : "pesquisando";
+    const timing = answers.timing === "Ainda este mês" ? "semana" : answers.timing === "Nos próximos 2 meses" ? "quinzena" : "pesquisando";
     const { data, error } = await supabase.rpc("capture_lead_session_v2", {
       p_session_token: getLeadSessionToken(), p_name: name.trim(), p_phone: whatsappDigits(phone), p_service_slug: SERVICE,
       p_experience: answers.experience === "Nunca usei" ? "primeira" : "ja_fiz", p_timing: timing,
@@ -272,6 +272,8 @@ export default function MegaHairPage() {
     if (trackedLead.current !== next.lead_id) {
       trackedLead.current = next.lead_id;
       trackMetaEvent("Lead", { content_name: "Quiz Mega Hair", content_category: SERVICE }, `lead-${next.lead_id}-lead`);
+      // Lead pronta para fazer (este mês ou em 2 meses): evento próprio para a campanha otimizar só nelas.
+      if (timing !== "pesquisando") trackMetaCustomEvent("LeadQualificado", { ...trackingContent, timing });
       void supabase.functions.invoke("meta-lead", {
         body: { lead_id: next.lead_id, reservation_token: next.reservation_token },
       }).then(({ error: capiError }) => {
