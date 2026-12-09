@@ -23,9 +23,8 @@ const regions = ["Cabelo curto, não passa do ombro", "Fios finos, pouco volume"
 const primaryRegionCount = 4;
 
 const questions: Array<{ key: Key; eyebrow: string; title: string; options: string[] }> = [
-  { key: "experience", eyebrow: "Seu histórico ajuda na avaliação", title: "Você já usou mega hair?", options: ["Nunca usei", "Já usei e quero voltar", "Uso hoje e quero manutenção ou troca"] },
-  { key: "goal", eyebrow: "Entendendo o que você espera", title: "Qual resultado você quer?", options: ["Mais comprimento", "Mais volume, cabelo mais cheio", "Comprimento e volume", "Ainda não sei, quero orientação"] },
-  { key: "timing", eyebrow: "Última pergunta", title: "Se a avaliação indicar, quando você quer fazer o seu Mega Hair?", options: ["Ainda este mês", "Nos próximos 2 meses", "Por enquanto só quero tirar dúvidas"] },
+  { key: "experience", eyebrow: "Pergunta rápida", title: "Você já usou Mega Hair?", options: ["Nunca usei", "Já usei e quero voltar", "Uso hoje e quero manutenção ou troca"] },
+  { key: "timing", eyebrow: "O mais importante", title: "Quando você quer fazer o seu Mega Hair?", options: ["Ainda este mês", "Nos próximos 2 meses", "Por enquanto só quero tirar dúvidas"] },
 ];
 
 const cityOptions = ["São Bernardo do Campo", "Santo André", "São Caetano do Sul", "Diadema", "Outra cidade"] as const;
@@ -101,12 +100,13 @@ export default function MegaHairPage() {
   const barRef = useRef<HTMLSpanElement>(null);
   const [scrolled, setScrolled] = useState(false);
   const [quizInView, setQuizInView] = useState(false);
-  const current = step >= 2 && step <= 4 ? questions[step - 2] : null;
-  const progress = step === 0 ? 0 : step <= 5 ? step * 16 : step === 6 ? 90 : 100;
+  const current = step >= 2 && step <= 3 ? questions[step - 2] : null;
+  const quizNumber = step === 2 ? 1 : step === 3 ? 2 : step === 5 ? 3 : 0;
+  const progress = step === 0 ? 0 : quizNumber ? quizNumber * 25 : step === 6 ? 85 : 100;
   const city = cityChoice === "Outra cidade" ? otherCity.trim() : cityChoice;
   const phoneError = phoneTouched && !isValidBrazilianWhatsapp(phone);
   const moreRegionsOpen = showMoreRegions || selectedRegions.some((region) => regions.indexOf(region) >= primaryRegionCount);
-  const stickyVisible = scrolled && step <= 1 && !quizInView;
+  const stickyVisible = scrolled && step <= 2 && !quizInView;
 
   function getLeadSessionToken() {
     leadSessionToken.current ??= window.crypto.randomUUID();
@@ -202,8 +202,8 @@ export default function MegaHairPage() {
   // O QuizStart só é enviado ao Pixel quando a pessoa responde (ver markQuizStart), para não contar quem só abriu a página.
   useEffect(() => {
     if (!window.matchMedia("(max-width: 620px)").matches) return;
-    previousStep.current = 1;
-    setStep((old) => (old === 0 ? 1 : old));
+    previousStep.current = 2;
+    setStep((old) => (old === 0 ? 2 : old));
   }, []);
 
   function markQuizStart() {
@@ -215,7 +215,7 @@ export default function MegaHairPage() {
   function start() {
     if (step !== 0) return;
     markQuizStart();
-    setStep(1);
+    setStep(2);
   }
 
   // Todos os CTAs da página usam esta ação: o mesmo "Começar o quiz" (start), ou voltam ao quiz se ele já está aberto.
@@ -243,9 +243,10 @@ export default function MegaHairPage() {
 
   function choose(value: string) {
     if (!current) return;
+    markQuizStart();
     setAnswers((old) => ({ ...old, [current.key]: value }));
     setLead(null);
-    window.setTimeout(() => setStep((step + 1) as Step), 140);
+    window.setTimeout(() => setStep((step === 3 ? 5 : step + 1) as Step), 140);
   }
 
   function source() {
@@ -362,11 +363,11 @@ export default function MegaHairPage() {
       <div className={b.heroGrid}>
         <div className={`${b.heroCopy} ${b.heroIn}`}>
           <p className={b.kicker}>Mega Hair em São Bernardo do Campo • PS Estética</p>
-          <h1>Pare de esperar o cabelo crescer. <em>Tenha o comprimento e o volume que você quer.</em></h1>
-          <p className={b.heroText}>Mega Hair com cor e textura combinadas ao seu fio, para ninguém perceber onde começa a mecha. Responda 5 perguntas, escolha o horário e garanta a sua avaliação: o sinal é descontado do procedimento.</p>
+          <h1>Cabelo longo e cheio, <em>sem esperar crescer.</em></h1>
+          <p className={b.heroText}>Mega Hair com a cor e a textura do seu fio. Reserve sua avaliação: o sinal é descontado do procedimento.</p>
           {cta(true, false, true)}
           <a className={b.wa} href={whatsapp} target="_blank" rel="noreferrer">Prefere falar direto com a equipe? Chame no WhatsApp</a>
-          <ul className={b.proofRow}><li><b>3</b>resultados reais de clientes</li><li><b>100%</b>planejado para o seu fio</li><li><b>Sinal</b>descontado do procedimento</li></ul>
+          
         </div>
         <figure className={`${b.arch} ${b.panelIn}`}>
           <div className={b.archInner}>
@@ -443,7 +444,7 @@ export default function MegaHairPage() {
     <div className={b.band}><section className={b.sec}>
       <div className={b.head} data-reveal><p className={b.kicker}>Passo a passo</p><h2 className={b.title}>Do primeiro clique ao seu <em>Mega Hair</em></h2></div>
       <ol className={b.steps}>
-        <li data-reveal><span>1</span><div><h3>Responda o quiz</h3><p>5 perguntas, menos de 1 minuto.</p></div></li>
+        <li data-reveal><span>1</span><div><h3>Responda 3 perguntas</h3><p>3 perguntas, 20 segundos.</p></div></li>
         <li data-reveal><span>2</span><div><h3>Veja a indicação inicial</h3><p>Na hora, com base nas suas respostas.</p></div></li>
         <li data-reveal><span>3</span><div><h3>Garanta o seu horário</h3><p>Escolha o dia e reserve com o sinal, que é descontado do seu Mega Hair.</p></div></li>
         <li data-reveal><span>4</span><div><h3>Faça a avaliação</h3><p>A equipe analisa o seu fio, define a técnica, a quantidade e a cor das mechas e passa o valor exato.</p></div></li>
@@ -461,22 +462,22 @@ export default function MegaHairPage() {
       <video src="/mega-hair/depois-1.mp4" autoPlay muted loop playsInline preload="none" aria-hidden="true" />
       <p className={b.kicker} data-reveal style={{ justifyContent: "center", color: "var(--champ)" }}>Sua avaliação</p>
       <h2 data-reveal>Pronta para parar de esperar <em>o cabelo crescer?</em></h2>
-      <p data-reveal>Responda 5 perguntas, escolha o horário e garanta a sua avaliação. O sinal é descontado do procedimento.</p>
+      <p data-reveal>Responda 3 perguntas, escolha o horário e garanta a sua avaliação. O sinal é descontado do procedimento.</p>
       {cta(true, true)}
       <a className={b.wa} href={whatsapp} target="_blank" rel="noreferrer">Prefere falar direto com a equipe? Chame no WhatsApp</a>
     </section>
 
     <section className={`${s.quizSection} ${b.quizFirst}`} id="diagnostico" ref={quizSectionRef}>
-      <div className={s.quizIntro}><p className={s.eyebrow}>Seu quiz de Mega Hair</p><h2>Responda e reserve o seu horário.</h2><p>Leva cerca de um minuto. No final, você escolhe o dia da avaliação e garante a vaga.</p></div>
+      <div className={s.quizIntro}><p className={s.eyebrow}>Seu quiz de Mega Hair</p><h2>Responda e reserve o seu horário.</h2></div>
       <div className={`${s.quizCard} ${b.cardTop}`} ref={cardRef} aria-live="polite">
-        <div className={s.quizTop}><span>{step === 0 ? "Pronto para começar" : step <= 5 ? `Pergunta ${step} de 5` : step === 6 ? "Seus dados" : step === 7 ? "Indicação e agenda" : "Pré-reserva"}</span><b>{progress}%</b></div><div className={s.progress}><span style={{ width: `${progress}%` }} /></div>
+        <div className={s.quizTop}><span>{step === 0 ? "Pronto para começar" : quizNumber ? `Pergunta ${quizNumber} de 3` : step === 6 ? "Seus dados" : step === 7 ? "Indicação e agenda" : "Pré-reserva"}</span><b>{progress}%</b></div><div className={s.progress}><span style={{ width: `${progress}%` }} /></div>
         <div key={step} className={b.stepIn}>
-        {step === 0 && <div className={s.quizBody}><p className={s.quizKicker}>5 perguntas • menos de 1 minuto</p><h3>Vamos montar o seu Mega Hair</h3><p className={s.quizText}>No final, você vê a indicação inicial e escolhe o horário da avaliação. O sinal é descontado do procedimento.</p><ol className={b.preview}><li><span>1</span>O que te incomoda no cabelo hoje</li><li><span>2</span>Se você já usou mega hair</li><li><span>3</span>O resultado que você quer</li><li><span>4</span>Quando você quer fazer</li><li><span>5</span>Sua cidade</li></ol><button className={s.primary} onClick={start}>Começar o quiz <span>›</span></button><p className={s.cardTrust}>Sem diagnóstico automático. Você será avaliado individualmente.</p></div>}
+        {step === 0 && <div className={s.quizBody}><p className={s.quizKicker}>3 toques • 20 segundos</p><h3>Vamos montar o seu Mega Hair</h3><p className={s.quizText}>No final, você vê a indicação inicial e escolhe o horário da avaliação. O sinal é descontado do procedimento.</p><button className={s.primary} onClick={start}>Começar o quiz <span>›</span></button><p className={s.cardTrust}>Sem diagnóstico automático. Você será avaliado individualmente.</p></div>}
         {step === 1 && <div className={`${s.quizBody} ${s.regionsStep}`}><p className={s.quizKicker}>Vamos começar pelo seu objetivo</p><h3>O que mais te incomoda no seu cabelo hoje?</h3><p className={s.quizText}>Escolha quantas quiser.</p><div className={s.options}>{regions.map((region, index) => (index < primaryRegionCount || moreRegionsOpen) && regionButton(region))}</div>{!moreRegionsOpen && <button type="button" className={s.moreRegions} aria-expanded="false" onClick={() => setShowMoreRegions(true)}>Ver mais opções <span aria-hidden="true">+</span></button>}<div className={s.regionsAction}><button type="button" className={s.primary} disabled={selectedRegions.length === 0} onClick={() => setStep(2)}>{selectedRegions.length === 0 ? "Escolha uma opção" : `Continuar • ${selectedRegions.length} ${selectedRegions.length === 1 ? "opção" : "opções"}`} <span>›</span></button></div></div>}
-        {current && <div className={s.quizBody}><p className={s.quizKicker}>{current.eyebrow}</p><h3>{current.title}</h3><div className={s.options}>{current.options.map((option) => <button key={option} className={answers[current.key] === option ? s.selected : ""} onClick={() => choose(option)}><span>{option}</span><i>›</i></button>)}</div><button className={s.back} onClick={() => setStep((step - 1) as Step)}>Voltar</button></div>}
-        {step === 5 && <div className={s.quizBody}><p className={s.quizKicker}>Localização do atendimento</p><h3>Você está em São Bernardo do Campo ou região?</h3><p className={s.quizText}>Essa informação ajuda a equipe a priorizar a melhor forma de atendimento.</p><div className={s.options}>{cityOptions.map((option) => <button key={option} className={cityChoice === option ? s.selected : ""} onClick={() => { setCityChoice(option); setLead(null); setNotice(""); if (option !== "Outra cidade") window.setTimeout(() => setStep(6), 140); }}><span>{option}</span><i>›</i></button>)}</div>{cityChoice === "Outra cidade" && <div className={s.contactForm}><label>Qual cidade?<input required minLength={2} maxLength={120} value={otherCity} onChange={(event) => { setOtherCity(event.target.value); setLead(null); }} placeholder="Digite sua cidade" autoComplete="address-level2" /></label><button type="button" className={s.primary} disabled={otherCity.trim().length < 2} onClick={() => setStep(6)}>Continuar <span>›</span></button></div>}<button className={s.back} onClick={() => setStep(4)}>Voltar</button></div>}
-        {step === 6 && <form className={`${s.quizBody} ${s.contactForm}`} onSubmit={submitContact}><p className={s.quizKicker}>Sua indicação inicial está quase pronta</p><h3>Deixe seu nome e WhatsApp para ver a indicação.</h3><p className={s.quizText}>Você também poderá escolher um horário para a avaliação na PS Estética.</p><label>Nome<input required value={name} onChange={(e) => { setName(e.target.value); setLead(null); }} autoComplete="name" enterKeyHint="next" placeholder="Como podemos chamar você?" minLength={2} /></label><label>WhatsApp<input ref={phoneRef} type="tel" value={phone} onChange={(e) => { setPhone(maskWhatsappInput(e.target.value)); setLead(null); setNotice(""); }} onBlur={() => { if (phone) setPhoneTouched(true); }} autoComplete="tel-national" inputMode="numeric" enterKeyHint="send" placeholder="(11) 90000-0000" aria-invalid={phoneError} aria-describedby={phoneError ? "megahair-phone-error" : undefined} />{phoneError && <small id="megahair-phone-error" className={s.fieldError} role="alert">{SHORT_INVALID_WHATSAPP_MESSAGE}</small>}</label><button className={s.primary} disabled={loading} type="submit">{loading ? "Preparando sua indicação…" : "Ver minha indicação"} <span>›</span></button>{notice && <p className={s.notice}>{notice}</p>}<button className={s.back} type="button" onClick={() => setStep(5)}>Voltar</button><small className={s.privacy}>Seus dados serão usados apenas para o atendimento da PS Estética.</small></form>}
-        {step === 7 && <div className={s.quizBody}><h3>Sua indicação inicial</h3><p className={s.resultText}>Pelas suas respostas, o próximo passo é a avaliação presencial. Nela a equipe define a técnica, a quantidade e a cor das mechas e passa o valor exato do seu Mega Hair.</p><div className={s.answerSummary}><span>O que você busca</span><strong>{answers.goal}</strong></div><div className={b.resultActions}><button type="button" className={s.primary} onClick={() => document.getElementById("horarios")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Escolher meu horário <span>›</span></button><a className={s.whatsapp} href={whatsapp} target="_blank" rel="noreferrer">Falar com a equipe no WhatsApp</a></div><div className={`${s.scheduleHead} ${b.anchorTop}`} id="horarios"><p className={s.quizKicker}>Garanta a sua vaga</p><h4>Escolha o horário da sua avaliação</h4></div>{loading && <p className={s.notice}>Consultando a agenda…</p>}{!loading && slots.length > 0 && <div className={s.slots}>{slots.map((slot) => <button key={slot.slot_id} onClick={() => { setSelected(slot); setNotice(""); }} className={selected?.slot_id === slot.slot_id ? s.selectedSlot : ""}><span><small>{selected?.slot_id === slot.slot_id ? "Selecionado" : "Disponível"}</small>{formatSlot(slot.starts_at)}</span><i>{selected?.slot_id === slot.slot_id ? "✓" : "›"}</i></button>)}</div>}{!loading && slots.length === 0 && <div className={s.empty}><b>Não encontrou um horário?</b><p>A equipe pode consultar outras possibilidades para você.</p><a href={whatsapp} target="_blank" rel="noreferrer">Falar pelo WhatsApp</a></div>}{selected && <form className={s.reserveBox} onSubmit={reserve}><div><small>Horário escolhido</small><b>{formatSlot(selected.starts_at)}</b></div><label>E-mail para receber a confirmação<input required type="email" value={email} onChange={(e) => { setEmail(e.target.value); setNotice(""); }} autoComplete="email" placeholder="voce@exemplo.com" /></label><label>CPF para gerar o Pix<input required inputMode="numeric" autoComplete="off" maxLength={14} value={cpf} onChange={(event) => { setCpf(formatCpf(event.target.value)); setNotice(""); }} placeholder="000.000.000-00" /></label><button className={s.primary} disabled={loading} type="submit">{loading ? "Criando pré-reserva…" : "Pré-reservar este horário"} <span>›</span></button></form>}{!loading && slots.length > 0 && <a className={s.whatsapp} href={whatsapp} target="_blank" rel="noreferrer">Prefiro falar com a equipe no WhatsApp</a>}{notice && <p className={s.notice}>{notice}</p>}</div>}
+        {current && <div className={s.quizBody}><p className={s.quizKicker}>{current.eyebrow}</p><h3>{current.title}</h3><div className={s.options}>{current.options.map((option) => <button key={option} className={answers[current.key] === option ? s.selected : ""} onClick={() => choose(option)}><span>{option}</span><i>›</i></button>)}</div>{step > 2 && <button className={s.back} onClick={() => setStep((step - 1) as Step)}>Voltar</button>}</div>}
+        {step === 5 && <div className={s.quizBody}><p className={s.quizKicker}>Localização do atendimento</p><h3>Você está em São Bernardo do Campo ou região?</h3><div className={s.options}>{cityOptions.map((option) => <button key={option} className={cityChoice === option ? s.selected : ""} onClick={() => { setCityChoice(option); setLead(null); setNotice(""); if (option !== "Outra cidade") window.setTimeout(() => setStep(6), 140); }}><span>{option}</span><i>›</i></button>)}</div>{cityChoice === "Outra cidade" && <div className={s.contactForm}><label>Qual cidade?<input required minLength={2} maxLength={120} value={otherCity} onChange={(event) => { setOtherCity(event.target.value); setLead(null); }} placeholder="Digite sua cidade" autoComplete="address-level2" /></label><button type="button" className={s.primary} disabled={otherCity.trim().length < 2} onClick={() => setStep(6)}>Continuar <span>›</span></button></div>}<button className={s.back} onClick={() => setStep(3)}>Voltar</button></div>}
+        {step === 6 && <form className={`${s.quizBody} ${s.contactForm}`} onSubmit={submitContact}><p className={s.quizKicker}>Último passo</p><h3>Para onde enviamos a confirmação?</h3><label>Nome<input required value={name} onChange={(e) => { setName(e.target.value); setLead(null); }} autoComplete="name" enterKeyHint="next" placeholder="Como podemos chamar você?" minLength={2} /></label><label>WhatsApp<input ref={phoneRef} type="tel" value={phone} onChange={(e) => { setPhone(maskWhatsappInput(e.target.value)); setLead(null); setNotice(""); }} onBlur={() => { if (phone) setPhoneTouched(true); }} autoComplete="tel-national" inputMode="numeric" enterKeyHint="send" placeholder="(11) 90000-0000" aria-invalid={phoneError} aria-describedby={phoneError ? "megahair-phone-error" : undefined} />{phoneError && <small id="megahair-phone-error" className={s.fieldError} role="alert">{SHORT_INVALID_WHATSAPP_MESSAGE}</small>}</label><button className={s.primary} disabled={loading} type="submit">{loading ? "Preparando sua indicação…" : "Ver horários disponíveis"} <span>›</span></button>{notice && <p className={s.notice}>{notice}</p>}<button className={s.back} type="button" onClick={() => setStep(5)}>Voltar</button><small className={s.privacy}>Seus dados serão usados apenas para o atendimento da PS Estética.</small></form>}
+        {step === 7 && <div className={s.quizBody}><h3>Sua indicação inicial</h3><p className={s.resultText}>Pelas suas respostas, o próximo passo é a avaliação presencial. Nela a equipe define a técnica, a quantidade e a cor das mechas e passa o valor exato do seu Mega Hair.</p><div className={s.answerSummary}><span>Quando você quer fazer</span><strong>{answers.timing}</strong></div><div className={b.resultActions}><button type="button" className={s.primary} onClick={() => document.getElementById("horarios")?.scrollIntoView({ behavior: "smooth", block: "start" })}>Escolher meu horário <span>›</span></button><a className={s.whatsapp} href={whatsapp} target="_blank" rel="noreferrer">Falar com a equipe no WhatsApp</a></div><div className={`${s.scheduleHead} ${b.anchorTop}`} id="horarios"><p className={s.quizKicker}>Garanta a sua vaga</p><h4>Escolha o horário da sua avaliação</h4></div>{loading && <p className={s.notice}>Consultando a agenda…</p>}{!loading && slots.length > 0 && <div className={s.slots}>{slots.map((slot) => <button key={slot.slot_id} onClick={() => { setSelected(slot); setNotice(""); }} className={selected?.slot_id === slot.slot_id ? s.selectedSlot : ""}><span><small>{selected?.slot_id === slot.slot_id ? "Selecionado" : "Disponível"}</small>{formatSlot(slot.starts_at)}</span><i>{selected?.slot_id === slot.slot_id ? "✓" : "›"}</i></button>)}</div>}{!loading && slots.length === 0 && <div className={s.empty}><b>Não encontrou um horário?</b><p>A equipe pode consultar outras possibilidades para você.</p><a href={whatsapp} target="_blank" rel="noreferrer">Falar pelo WhatsApp</a></div>}{selected && <form className={s.reserveBox} onSubmit={reserve}><div><small>Horário escolhido</small><b>{formatSlot(selected.starts_at)}</b></div><label>E-mail para receber a confirmação<input required type="email" value={email} onChange={(e) => { setEmail(e.target.value); setNotice(""); }} autoComplete="email" placeholder="voce@exemplo.com" /></label><label>CPF para gerar o Pix<input required inputMode="numeric" autoComplete="off" maxLength={14} value={cpf} onChange={(event) => { setCpf(formatCpf(event.target.value)); setNotice(""); }} placeholder="000.000.000-00" /></label><button className={s.primary} disabled={loading} type="submit">{loading ? "Criando pré-reserva…" : "Pré-reservar este horário"} <span>›</span></button></form>}{!loading && slots.length > 0 && <a className={s.whatsapp} href={whatsapp} target="_blank" rel="noreferrer">Prefiro falar com a equipe no WhatsApp</a>}{notice && <p className={s.notice}>{notice}</p>}</div>}
         {step === 8 && booking && <div className={s.quizBody}><p className={s.resultLabel}>Horário separado para você</p><h3>{formatSlot(booking.starts_at)}</h3><p className={s.quizText}>A pré-reserva é confirmada após o pagamento do sinal. O valor será descontado do atendimento.</p>{paid && <p className={s.success}>Pagamento confirmado. Seu horário está garantido.</p>}{!paid && pix?.qr_code_base64 && <div className={s.pixBox}><div><small>Sinal da avaliação</small><strong>{new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(booking.deposit_cents / 100)}</strong><p>Escaneie o QR Code ou copie o código Pix.</p>{pix.pix_copy_paste && <button type="button" onClick={copyPix}>Copiar código Pix</button>}</div><Image unoptimized src={`data:image/png;base64,${pix.qr_code_base64}`} width={140} height={140} alt="QR Code para pagamento Pix" /></div>}{notice && <p className={s.notice}>{notice}</p>}<a className={s.whatsapp} href={whatsapp} target="_blank" rel="noreferrer">Falar com a equipe no WhatsApp</a></div>}
         </div>
       </div>
