@@ -83,6 +83,17 @@ Deno.serve(async (request) => {
     if (userAgent) userData.client_user_agent = userAgent;
     if (!userData.em && !userData.ph) return json({ error: "No matching data" }, 422, origin);
 
+    // Guarda IP e navegador para os eventos de etapa (meta-capi-stages). Falha aqui não bloqueia o Lead.
+    if (forwardedFor || userAgent) {
+      const { error: infoError } = await supabase.from("lead_client_info").upsert({
+        lead_id: lead.id,
+        client_ip: forwardedFor ? forwardedFor.slice(0, 64) : null,
+        client_user_agent: userAgent ? userAgent.slice(0, 512) : null,
+        captured_at: new Date().toISOString(),
+      });
+      if (infoError) console.warn("lead_client_info not saved", infoError.code);
+    }
+
     const graphVersion = Deno.env.get("META_GRAPH_API_VERSION") ?? "v23.0";
     const pixelId = Deno.env.get("META_PIXEL_ID") ?? "1633028891341714";
     const landing: Record<string, { url: string; name: string }> = {

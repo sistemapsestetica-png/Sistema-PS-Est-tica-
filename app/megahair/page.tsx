@@ -254,7 +254,10 @@ export default function MegaHairPage() {
     return {
       landing_page: SERVICE, quiz_answers: { ...answers, regions: selectedRegions, city },
       utm_source: p.get("utm_source"), utm_medium: p.get("utm_medium"), utm_campaign: p.get("utm_campaign"), utm_content: p.get("utm_content"), utm_term: p.get("utm_term"), fbclid: p.get("fbclid"),
-      referrer: document.referrer || null, fbp: cookie("_fbp"), fbc: cookie("_fbc"),
+      referrer: document.referrer || null, fbp: cookie("_fbp"),
+      // Sem o cookie _fbc, monta no formato da Meta a partir do fbclid (momento da chegada na página).
+      fbc: cookie("_fbc") || (p.get("fbclid") ? `fb.1.${Math.floor(performance.timeOrigin)}.${p.get("fbclid")}` : null),
+      submitted_at: new Date().toISOString(),
     };
   }
 

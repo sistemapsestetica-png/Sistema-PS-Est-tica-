@@ -55,3 +55,6 @@ content_path = "./supabase/templates/reauthentication.html"
 
 [functions.meta-laserday]
 verify_jwt = false
+
+[functions.meta-capi-stages]
+verify_jwt = false

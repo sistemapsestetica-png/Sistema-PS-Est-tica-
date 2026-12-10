@@ -5,6 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import Link from "next/link";
 import { supabase } from "../../lib/supabase";
 import { AGENDA_URL, PANEL_URL, PROFESSIONAL_URL, QUIZ_URL } from "../../lib/public-urls";
+import { LeadDrawer, type LeadStage } from "./lead-drawer";
 import { RevenueDashboard } from "./revenue-dashboard";
 import { OperationsReport } from "./operations-report";
 import "./admin.css";
@@ -37,6 +38,10 @@ type Lead = {
   intent_level?: "high" | "medium" | "low" | null;
   next_action?: string | null;
   next_action_at?: string | null;
+  commercial_stage?: LeadStage | null;
+  commercial_stage_at?: string | null;
+  closed_value_cents?: number | null;
+  lost_reason?: string | null;
 };
 
 type LeadEvent = {
@@ -86,7 +91,7 @@ type StaffAccessRequest = { id: number; user_id: string; email: string; full_nam
 type Assignment = { professional_id: string; service_id: number };
 type BookingLink = { id: number; token: string; label: string; service_id: number | null; professional_id: string | null; active: boolean; uses: number; created_at: string };
 type AdminSection = "overview" | "clients" | "agenda" | "revenue" | "reports" | "team" | "access" | "services" | "links" | "settings";
-type LeadQueue = "new" | "conversation" | "interested" | "prebooking" | "confirmed" | "inactive";
+type LeadQueue = "new" | "conversation" | "interested" | "prebooking" | "confirmed" | "closed" | "inactive";
 type FunnelPeriod = "today" | "7d" | "30d" | "custom";
 
 const adminSections: { id: AdminSection; label: string; description: string; group: "Operação" | "Gestão" | "Sistema" }[] = [
@@ -104,29 +109,18 @@ const adminSections: { id: AdminSection; label: string; description: string; gro
 
 const leadStatus: Record<string, string> = {
   new: "Novo",
-  contacted: "Atendido / contatado",
+  contacted: "Em conversa",
   qualified: "Qualificado",
   replied: "Respondeu",
-  interested: "Interessado",
+  interested: "Quer agendar",
   slots_viewed: "Viu horários",
   booking_started: "Iniciou agendamento",
   awaiting_payment: "Aguardando pagamento",
-  converted: "Convertido",
+  converted: "Fechou",
   scheduled: "Agendou",
   attended: "Compareceu",
   no_answer: "Não respondeu",
-  lost: "Perdido",
-};
-
-const timingLabel: Record<string, string> = {
-  semana: "Esta semana",
-  quinzena: "Próximas 2 semanas",
-  pesquisando: "Pesquisando",
-};
-
-const experienceLabel: Record<string, string> = {
-  primeira: "Será a primeira vez",
-  ja_fiz: "Já realizou o procedimento",
+  lost: "Não fechou",
 };
 
 const bookingStatus: Record<string, string> = {
@@ -150,9 +144,10 @@ const slotStatusLabel: Record<string, string> = {
 const leadQueueLabel: Record<LeadQueue, string> = {
   new: "Novos",
   conversation: "Em conversa",
-  interested: "Interessados",
+  interested: "Querem agendar",
   prebooking: "Pré-reservados",
   confirmed: "Agendados",
+  closed: "Fecharam",
   inactive: "Encerrados",
 };
 
@@ -161,8 +156,9 @@ const leadQueueDescription: Record<LeadQueue, string> = {
   conversation: "Contato iniciado",
   interested: "Prontos para avançar",
   prebooking: "Aguardando o sinal",
-  confirmed: "Pagamento confirmado",
-  inactive: "Perdidos, expirados e arquivados",
+  confirmed: "Horário marcado",
+  closed: "Fizeram o procedimento",
+  inactive: "Não fecharam, expirados e arquivados",
 };
 
 function formatMoney(cents: number | null) {
@@ -600,52 +596,36 @@ export default function AdminPage() {
     await loadDashboard();
   }
 
-  async function updateLeadStatus(id: number, status: string) {
-    const { error } = await supabase.from("leads").update({ status }).eq("id", id);
-    if (error) setMessage(`Erro ao atualizar lead: ${error.message}`);
-    else {
-      setLeads((current) => current.map((lead) => lead.id === id ? { ...lead, status } : lead));
-      setSelectedLead((current) => current?.id === id ? { ...current, status } : current);
-    }
-  }
-
-  async function setCommercialStatus(lead: Lead, status: "contacted" | "replied" | "interested" | "lost") {
-    if (busy) return;
+  async function setLeadStage(lead: Lead, stage: LeadStage, valueCents?: number, reason?: string) {
+    if (busy) return false;
     setBusy(true); setMessage("");
-    const { error } = await supabase.rpc("set_lead_commercial_status", { p_lead_id: lead.id, p_status: status });
-    setBusy(false);
-    if (error) { setMessage(`Não foi possível atualizar o atendimento: ${error.message}`); return; }
-    setLeads((current) => current.map((item) => item.id === lead.id ? { ...item, status } : item));
-    setSelectedLead((current) => current?.id === lead.id ? { ...current, status } : current);
-    setMessage(`${lead.name}: ${leadStatus[status]}.`);
-    await loadDashboard();
-  }
-
-  async function saveLeadFollowUp() {
-    if (!selectedLead || busy) return;
-    setBusy(true); setMessage("");
-    const { error } = await supabase.rpc("set_lead_follow_up", {
-      p_lead_id: selectedLead.id,
-      p_next_action: selectedLead.next_action?.trim() || null,
-      p_next_action_at: selectedLead.next_action_at || null,
+    const { data, error } = await supabase.rpc("set_lead_stage", {
+      p_lead_id: lead.id, p_stage: stage, p_value_cents: valueCents ?? null, p_reason: reason ?? null,
     });
     setBusy(false);
-    if (error) { setMessage(`Não foi possível salvar a próxima ação: ${error.message}`); return; }
-    setLeads((current) => current.map((lead) => lead.id === selectedLead.id ? { ...lead, next_action: selectedLead.next_action, next_action_at: selectedLead.next_action_at } : lead));
-    setMessage("Próxima ação salva.");
+    const saved = data?.[0] as Pick<Lead, "status" | "commercial_stage" | "commercial_stage_at" | "closed_value_cents" | "lost_reason"> | undefined;
+    if (error || !saved) { setMessage(`Não foi possível salvar: ${error?.message ?? "tente de novo"}`); return false; }
+    // Atualiza só este lead: recarregar o painel inteiro fecharia a ficha.
+    setLeads((current) => current.map((item) => item.id === lead.id ? { ...item, ...saved } : item));
+    setSelectedLead((current) => current?.id === lead.id ? { ...current, ...saved } : current);
+    return true;
   }
 
-  async function saveLeadNotes() {
-    if (!selectedLead || busy) return;
-    const notes = selectedLead.notes?.trim() || null;
+  async function saveLeadNotes(lead: Lead, notesText: string, returnAt: string | null) {
+    if (busy) return false;
     setBusy(true); setMessage("");
-    const { data, error } = await supabase.rpc("set_lead_notes", { p_lead_id: selectedLead.id, p_notes: notes });
+    const nextAction = returnAt ? "Chamar de novo" : null;
+    const [noteResult, followResult] = await Promise.all([
+      supabase.rpc("set_lead_notes", { p_lead_id: lead.id, p_notes: notesText.trim() || null }),
+      supabase.rpc("set_lead_follow_up", { p_lead_id: lead.id, p_next_action: nextAction, p_next_action_at: returnAt }),
+    ]);
     setBusy(false);
-    if (error) { setMessage(`Não foi possível salvar as observações: ${error.message}`); return; }
-    const persistedNotes = data?.[0]?.notes ?? null;
-    setLeads((current) => current.map((lead) => lead.id === selectedLead.id ? { ...lead, notes: persistedNotes } : lead));
-    setSelectedLead((current) => current?.id === selectedLead.id ? { ...current, notes: persistedNotes } : current);
-    setMessage("Observações salvas no perfil da cliente.");
+    const error = noteResult.error || followResult.error;
+    if (error) { setMessage(`Não foi possível salvar: ${error.message}`); return false; }
+    const changes = { notes: (noteResult.data?.[0]?.notes as string | null | undefined) ?? null, next_action: nextAction, next_action_at: returnAt };
+    setLeads((current) => current.map((item) => item.id === lead.id ? { ...item, ...changes } : item));
+    setSelectedLead((current) => current?.id === lead.id ? { ...current, ...changes } : current);
+    return true;
   }
 
   async function archiveLead(lead: Lead) {
@@ -806,11 +786,14 @@ export default function AdminPage() {
   bookings.forEach((booking) => { if (!latestBookingByLead.has(booking.lead_id)) latestBookingByLead.set(booking.lead_id, booking); });
   const queueForLead = (lead: Lead): LeadQueue => {
     if (lead.archived_at || lead.status === "lost") return "inactive";
+    // O que a atendente marcou na ficha vale mais do que a reserva feita pelo site.
+    if (lead.status === "converted") return "closed";
+    if (lead.commercial_stage === "agendou") return "confirmed";
     const booking = latestBookingByLead.get(lead.id);
     if (booking && ["pending", "awaiting_payment"].includes(booking.status)) return "prebooking";
     if (booking && ["confirmed", "rescheduled", "completed", "no_show"].includes(booking.status)) return "confirmed";
-    if (booking && ["expired", "cancelled"].includes(booking.status)) return "inactive";
-    if (["scheduled", "awaiting_payment", "converted", "attended"].includes(lead.status)) return "confirmed";
+    if (booking && ["expired", "cancelled"].includes(booking.status) && !lead.commercial_stage) return "inactive";
+    if (["scheduled", "awaiting_payment", "attended"].includes(lead.status)) return "confirmed";
     if (["interested", "slots_viewed", "booking_started"].includes(lead.status)) return "interested";
     if (["contacted", "replied", "no_answer"].includes(lead.status)) return "conversation";
     return "new";
@@ -818,13 +801,11 @@ export default function AdminPage() {
   const queueCounts = leads.reduce<Record<LeadQueue, number>>((counts, lead) => {
     counts[queueForLead(lead)] += 1;
     return counts;
-  }, { new: 0, conversation: 0, interested: 0, prebooking: 0, confirmed: 0, inactive: 0 });
+  }, { new: 0, conversation: 0, interested: 0, prebooking: 0, confirmed: 0, closed: 0, inactive: 0 });
   const newLeads = queueCounts.new;
   const confirmedBookings = bookings.filter((booking) => ["confirmed", "rescheduled", "completed", "no_show"].includes(booking.status));
   const cities = [...new Set(leads.map((lead) => lead.city).filter((value): value is string => Boolean(value)))].sort();
   const leadSource = (lead: Lead) => typeof lead.source?.utm_source === "string" && lead.source.utm_source ? lead.source.utm_source : "Acesso direto";
-  const leadCampaign = (lead: Lead) => typeof lead.source?.utm_campaign === "string" ? lead.source.utm_campaign : "";
-  const leadReferrer = (lead: Lead) => typeof lead.source?.referrer === "string" ? lead.source.referrer : "";
   const sources = [...new Set(leads.map(leadSource))].sort();
   const periodStart = (() => {
     const now = new Date();
@@ -855,7 +836,7 @@ export default function AdminPage() {
     { label: "Retornos atrasados", description: "Resolver primeiro", count: overdueLeads, queue: "conversation", overdue: true },
     { label: "Novos contatos", description: "Ainda sem atendimento", count: queueCounts.new, queue: "new" },
     { label: "Em conversa", description: "Aguardando continuidade", count: queueCounts.conversation, queue: "conversation" },
-    { label: "Interessados", description: "Prontos para escolher horário", count: queueCounts.interested, queue: "interested" },
+    { label: "Querem agendar", description: "Prontas para escolher horário", count: queueCounts.interested, queue: "interested" },
     { label: "Aguardando sinal", description: "Pré-reserva ainda não confirmada", count: queueCounts.prebooking, queue: "prebooking" },
   ];
   const filteredSlots = slots.filter((slot) =>
@@ -883,9 +864,16 @@ export default function AdminPage() {
   });
   const selectedLeadEvents = selectedLead ? leadEvents.filter((event) => event.lead_id === selectedLead.id) : [];
   const selectedLeadBookings = selectedLead ? bookings.filter((booking) => booking.lead_id === selectedLead.id) : [];
-  const selectedQuizAnswers = selectedLead?.source?.quiz_answers && typeof selectedLead.source.quiz_answers === "object" && !Array.isArray(selectedLead.source.quiz_answers)
-    ? Object.entries(selectedLead.source.quiz_answers as Record<string,string>)
-    : [];
+  // Leads antigos não têm a etapa marcada na ficha: deduz pela fila em que estão.
+  const stageForLead = (lead: Lead): LeadStage | null => {
+    if (lead.commercial_stage) return lead.commercial_stage;
+    if (lead.status === "lost") return "nao_fechou";
+    const queue = queueForLead({ ...lead, archived_at: null });
+    if (queue === "closed") return "fechou";
+    if (queue === "confirmed") return "agendou";
+    if (queue === "interested" || queue === "prebooking") return "avancou";
+    return queue === "conversation" ? "conversa" : null;
+  };
   const visibleAdminSections = serviceScope
     ? adminSections.filter((section) => section.id === "clients")
     : adminSections.filter((section) => section.id !== "access" || isMaster);
@@ -1138,7 +1126,7 @@ export default function AdminPage() {
       {activeSection === "clients" && <section className="admin-panel crm-section">
         <div className="panel-heading crm-heading"><div><p className="admin-eyebrow">Atendimento</p><h2>Quem precisa da sua atenção?</h2></div><p>As clientes estão sempre ordenadas pela data de entrada, da mais recente para a mais antiga.</p></div>
         <div className="crm-funnel-grid" role="tablist" aria-label="Etapas do atendimento">
-          {(["new", "conversation", "interested", "prebooking", "confirmed", "inactive"] as LeadQueue[]).map((queue) => <button key={queue} role="tab" aria-selected={leadQueue === queue} className={`crm-funnel-card ${queue} ${leadQueue === queue ? "active" : ""}`} onClick={() => { setLeadQueue(queue); setShowOverdueOnly(false); }}><span>{leadQueueLabel[queue]}</span><b>{queueCounts[queue]}</b><small>{leadQueueDescription[queue]}</small></button>)}
+          {(["new", "conversation", "interested", "prebooking", "confirmed", "closed", "inactive"] as LeadQueue[]).map((queue) => <button key={queue} role="tab" aria-selected={leadQueue === queue} className={`crm-funnel-card ${queue} ${leadQueue === queue ? "active" : ""}`} onClick={() => { setLeadQueue(queue); setShowOverdueOnly(false); }}><span>{leadQueueLabel[queue]}</span><b>{queueCounts[queue]}</b><small>{leadQueueDescription[queue]}</small></button>)}
         </div>
         <div className="crm-search-row">
           <label className="crm-search"><span>Buscar cliente</span><input value={leadSearch} onChange={(event) => setLeadSearch(event.target.value)} placeholder="Nome, WhatsApp ou e-mail" /></label>
@@ -1161,7 +1149,7 @@ export default function AdminPage() {
             <thead><tr><th>Cliente</th><th>Interesse</th><th>Entrada</th><th>Próxima ação</th><th>Situação</th><th>Ação</th></tr></thead>
             <tbody>
               {filteredLeads.length === 0 && <tr><td colSpan={6} className="empty-state">Nenhum contato nesta etapa.</td></tr>}
-              {filteredLeads.map((lead) => { const overdue = Boolean(lead.next_action_at && new Date(lead.next_action_at) < new Date()); return <tr key={lead.id} className={overdue ? "overdue-row" : ""}><td><button className="lead-open" onClick={() => setSelectedLead(lead)}><b>{lead.name}</b><small>{lead.phone}{lead.city ? ` · ${lead.city}` : ""}</small></button></td><td><b>{services.find((service) => service.slug === lead.service_slug)?.name ?? lead.service_slug}</b><small><span className={`intent-dot ${lead.intent_level ?? "unknown"}`} />Intenção {lead.intent_level === "high" ? "alta" : lead.intent_level === "medium" ? "média" : lead.intent_level === "low" ? "baixa" : "não calculada"}</small></td><td><span className="lead-entry"><b>{formatDate(lead.created_at)}</b><small>Entrada do lead</small></span></td><td><span className={`next-action ${overdue ? "overdue" : ""}`}><b>{lead.next_action || (leadQueue === "new" ? "Fazer primeiro contato" : "Definir próxima ação")}</b><small>{lead.next_action_at ? formatDate(lead.next_action_at) : "Sem horário definido"}</small></span></td><td><span className={`funnel-stage ${queueForLead(lead)}`}>{leadStatus[lead.status] ?? leadQueueLabel[queueForLead(lead)]}</span></td><td><div className="crm-row-actions"><a className="crm-whatsapp" href={`https://wa.me/55${lead.phone.replace(/^55/, "")}`} target="_blank" rel="noreferrer" aria-label={`Conversar com ${lead.name} no WhatsApp`}>WhatsApp</a><button className="view-lead" onClick={() => setSelectedLead(lead)}>Abrir</button></div></td></tr>})}
+              {filteredLeads.map((lead) => { const overdue = Boolean(lead.next_action_at && new Date(lead.next_action_at) < new Date()); return <tr key={lead.id} className={overdue ? "overdue-row" : ""}><td><button className="lead-open" onClick={() => { setMessage(""); setSelectedLead(lead); }}><b>{lead.name}</b><small>{lead.phone}{lead.city ? ` · ${lead.city}` : ""}</small></button></td><td><b>{services.find((service) => service.slug === lead.service_slug)?.name ?? lead.service_slug}</b><small><span className={`intent-dot ${lead.intent_level ?? "unknown"}`} />Intenção {lead.intent_level === "high" ? "alta" : lead.intent_level === "medium" ? "média" : lead.intent_level === "low" ? "baixa" : "não calculada"}</small></td><td><span className="lead-entry"><b>{formatDate(lead.created_at)}</b><small>Entrada do lead</small></span></td><td><span className={`next-action ${overdue ? "overdue" : ""}`}><b>{lead.next_action || (leadQueue === "new" ? "Fazer primeiro contato" : "Definir próxima ação")}</b><small>{lead.next_action_at ? formatDate(lead.next_action_at) : "Sem horário definido"}</small></span></td><td><span className={`funnel-stage ${queueForLead(lead)}`}>{leadStatus[lead.status] ?? leadQueueLabel[queueForLead(lead)]}</span>{lead.closed_value_cents ? <small>{formatMoney(lead.closed_value_cents)}</small> : lead.lost_reason ? <small>{lead.lost_reason}</small> : null}</td><td><div className="crm-row-actions"><a className="crm-whatsapp" href={`https://wa.me/55${lead.phone.replace(/^55/, "")}`} target="_blank" rel="noreferrer" aria-label={`Conversar com ${lead.name} no WhatsApp`}>WhatsApp</a><button className="view-lead" onClick={() => { setMessage(""); setSelectedLead(lead); }}>Abrir</button></div></td></tr>})}
             </tbody>
           </table>
         </div>
@@ -1201,21 +1189,22 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {selectedLead && <div className="drawer-backdrop" onClick={() => setSelectedLead(null)} role="presentation">
-        <aside className="lead-drawer" onClick={(event) => event.stopPropagation()} aria-label={`Perfil de ${selectedLead.name}`}>
-          <button className="drawer-close" onClick={() => setSelectedLead(null)} aria-label="Fechar">×</button>
-          <p className="admin-eyebrow">Atendimento da cliente</p><h2>{selectedLead.name}</h2>
-          <div className="drawer-lead-summary"><span>{services.find((service) => service.slug === selectedLead.service_slug)?.name ?? selectedLead.service_slug}</span><span className={`intent-badge ${selectedLead.intent_level ?? "unknown"}`}>Intenção {selectedLead.intent_level === "high" ? "alta" : selectedLead.intent_level === "medium" ? "média" : selectedLead.intent_level === "low" ? "baixa" : "não calculada"}</span></div>
-          <div className="drawer-primary-actions"><a className="drawer-whatsapp" href={`https://wa.me/55${selectedLead.phone.replace(/^55/, "")}`} target="_blank" rel="noreferrer">Abrir WhatsApp ↗</a><a className="drawer-schedule" href={AGENDA_URL} target="_blank" rel="noreferrer">Abrir agenda ↗</a></div>
-          <div className="follow-up-card priority"><b>Próxima ação</b><input value={selectedLead.next_action ?? ""} onChange={(event) => setSelectedLead({ ...selectedLead, next_action: event.target.value })} maxLength={500} placeholder="Ex.: retornar pelo WhatsApp" /><input type="datetime-local" value={selectedLead.next_action_at ? new Date(selectedLead.next_action_at).toISOString().slice(0,16) : ""} onChange={(event) => setSelectedLead({ ...selectedLead, next_action_at: event.target.value ? new Date(event.target.value).toISOString() : null })} /><button type="button" disabled={busy} onClick={saveLeadFollowUp}>Salvar próxima ação</button></div>
-          <div className="commercial-actions"><b>Ações do atendimento</b><div><button type="button" disabled={busy} onClick={() => setCommercialStatus(selectedLead,"contacted")}>Marcar como contatado</button><button type="button" disabled={busy} onClick={() => setCommercialStatus(selectedLead,"replied")}>Marcar como respondeu</button><button type="button" disabled={busy} onClick={() => setCommercialStatus(selectedLead,"interested")}>Marcar como interessado</button><button type="button" className="danger-link" disabled={busy} onClick={() => setCommercialStatus(selectedLead,"lost")}>Marcar como perdido</button></div></div>
-          <div className="drawer-note"><b>Observações do atendimento</b><textarea value={selectedLead.notes ?? ""} onChange={(event) => setSelectedLead({ ...selectedLead, notes: event.target.value })} maxLength={2000} placeholder="Ex.: respondeu pelo WhatsApp, prefere horário à tarde, pediu retorno na sexta…" /><div><small>{(selectedLead.notes ?? "").length}/2000</small><button type="button" disabled={busy} onClick={saveLeadNotes}>{busy ? "Salvando…" : "Salvar observações"}</button></div></div>
-          <details className="drawer-details"><summary>Dados da cliente</summary><dl><div><dt>Telefone</dt><dd>{selectedLead.phone}</dd></div><div><dt>E-mail</dt><dd>{selectedLead.email ? <a href={`mailto:${selectedLead.email}`}>{selectedLead.email}</a> : "Não informado"}</dd></div><div><dt>Cidade</dt><dd>{selectedLead.city || "Não informada"}</dd></div><div><dt>Experiência</dt><dd>{selectedLead.experience ? (experienceLabel[selectedLead.experience] ?? selectedLead.experience) : "Não informada"}</dd></div><div><dt>Prazo</dt><dd>{timingLabel[selectedLead.timing] ?? selectedLead.timing}</dd></div><div><dt>Entrada</dt><dd>{formatDate(selectedLead.created_at)}</dd></div><div><dt>Status do atendimento</dt><dd><select className="drawer-status-select" value={selectedLead.status} onChange={(event) => updateLeadStatus(selectedLead.id, event.target.value)}>{Object.entries(leadStatus).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></dd></div></dl></details>
-          <details className="drawer-details"><summary>Origem e respostas do quiz</summary><div className="source-card"><b>Origem da campanha</b><p>{leadSource(selectedLead)}{leadCampaign(selectedLead) ? ` · ${leadCampaign(selectedLead)}` : ""}</p><small>{leadReferrer(selectedLead) || "Sem referência externa registrada"}</small></div>{selectedQuizAnswers.length > 0 && <div className="quiz-answer-card"><b>Respostas do quiz</b><dl>{selectedQuizAnswers.map(([key,value]) => <div key={key}><dt>{key.replaceAll("_"," ")}</dt><dd>{String(value)}</dd></div>)}</dl></div>}</details>
-          <details className="drawer-details"><summary>Histórico completo</summary><div className="history-card"><b>Histórico do funil</b>{selectedLeadEvents.length === 0 ? <p>Nenhum evento registrado ainda.</p> : <ol>{selectedLeadEvents.map((event) => <li key={event.id}><span>{event.event_type.replaceAll("_"," ")}</span><small>{formatDate(event.created_at)}</small></li>)}</ol>}</div><div className="history-card"><b>Histórico de agendamentos</b>{selectedLeadBookings.length === 0 ? <p>Nenhum agendamento.</p> : <ol>{selectedLeadBookings.map((booking) => <li key={booking.id}><span>{bookingStatus[booking.status] ?? booking.status} · {booking.services?.name ?? "Procedimento"}</span><small>{booking.slots ? formatDate(booking.slots.starts_at) : formatDate(booking.created_at)}</small></li>)}</ol>}</div></details>
-          <div className="lead-management"><b>Gerenciar cadastro</b><p>{selectedLead.archived_at ? `Arquivado em ${formatDate(selectedLead.archived_at)}. Você pode restaurar este contato ou acessar as opções avançadas.` : "Arquive contatos que não precisam aparecer na lista principal. O histórico e os agendamentos serão preservados."}</p><div className="lead-management-actions">{selectedLead.archived_at ? <button className="secondary-action" onClick={() => restoreLead(selectedLead)}>Restaurar lead</button> : <button className="secondary-action" onClick={() => archiveLead(selectedLead)}>Arquivar lead</button>}</div>{selectedLead.archived_at && <details className="advanced-options"><summary>Opções avançadas</summary><p>A exclusão permanente apaga também agenda, pagamentos e registros vinculados. Esta ação não pode ser desfeita.</p><button className="danger-button" onClick={() => permanentlyDeleteLead(selectedLead)}>Excluir permanentemente</button></details>}</div>
-        </aside>
-      </div>}
+      {selectedLead && <LeadDrawer
+        key={selectedLead.id}
+        lead={selectedLead}
+        serviceName={services.find((service) => service.slug === selectedLead.service_slug)?.name ?? selectedLead.service_slug}
+        stage={stageForLead(selectedLead)}
+        events={selectedLeadEvents}
+        bookings={selectedLeadBookings.map((booking) => ({ id: booking.id, label: bookingStatus[booking.status] ?? booking.status, date: booking.slots?.starts_at ?? booking.created_at }))}
+        busy={busy}
+        message={message}
+        onClose={() => setSelectedLead(null)}
+        onStage={(stage, valueCents, reason) => setLeadStage(selectedLead, stage, valueCents, reason)}
+        onSave={(notes, returnAt) => saveLeadNotes(selectedLead, notes, returnAt)}
+        onArchive={() => archiveLead(selectedLead)}
+        onRestore={() => restoreLead(selectedLead)}
+        onDelete={() => permanentlyDeleteLead(selectedLead)}
+      />}
     </main>
   );
 }
